@@ -1145,7 +1145,7 @@ function toggleMobileMenu() {
 // CultureCaseGS, collection "webOrders", en attente de validation par l'admin.
 // Le prix affiché ici est indicatif — le prix réel facturé est recalculé
 // côté admin à partir du catalogue CultureCaseGS au moment de la validation.
-async function submitWebOrder(items, client) {
+async function submitWebOrder(items, client, onSlow) {
   // Attendre que Firestore soit prêt (auth anonyme + listeners démarrés),
   // avec un délai max pour ne pas bloquer indéfiniment si hors-ligne.
   const waitForFirestore = () =>
@@ -1154,7 +1154,7 @@ async function submitWebOrder(items, client) {
       const check = () => {
         if (window.__firestoreAPI && window.__firestoreAPI.addDoc && window.__db) {
           resolve();
-        } else if (Date.now() - start > 8000) {
+        } else if (Date.now() - start > 20000) {
           reject(new Error("Firestore indisponible"));
         } else {
           setTimeout(check, 150);
@@ -1190,7 +1190,18 @@ async function submitWebOrder(items, client) {
     total: items.reduce((s, it) => s + it.price * it.qty, 0),
   };
 
-  const docRef = await addDoc(collection(window.__db, "webOrders"), payload);
+  // Connexion « ouverte mais morte » (réseau mobile instable) : addDoc ne se
+  // termine ni en succès ni en erreur. On NE renvoie PAS automatiquement (risque
+  // de commande en double si la 1re finit par partir) : au bout de 12 s on
+  // prévient le client, qui garde la page ouverte ; la commande part dès que le
+  // réseau repart et la confirmation s'affiche alors normalement.
+  const slowTimer = setTimeout(() => { try { onSlow && onSlow(); } catch (e) {} }, 12000);
+  let docRef;
+  try {
+    docRef = await addDoc(collection(window.__db, "webOrders"), payload);
+  } finally {
+    clearTimeout(slowTimer);
+  }
 
   // Mémoriser l'ID pour que le client retrouve sa commande même sans le lien
   // (ex. lien perdu, nouvel onglet) — jeton de suivi = l'ID du document.
@@ -2085,6 +2096,7 @@ function orderWA() {
   submitWebOrder(
     [{ designId: curD.id, name: curD.name, model, qty: safeQty, price: unitPrice }],
     { nom, tel, quartier: isDelivery ? quartier : "", delivery: isDelivery },
+    () => toast("⏳ Connexion lente — ta commande part dès que le réseau repart. Garde cette page ouverte (ou écris-nous sur WhatsApp)."),
   )
     .then((orderId) => {
       showQuickOrderConfirmation(nom, orderId);
@@ -2567,7 +2579,11 @@ function cartOrderWA() {
   _cartOrderLock = true;
   const itemsSnapshot = CART.map((i) => ({ ...i }));
 
-  submitWebOrder(itemsSnapshot, { nom, tel, quartier: isDelivery ? quartier : "", delivery: isDelivery })
+  submitWebOrder(
+    itemsSnapshot,
+    { nom, tel, quartier: isDelivery ? quartier : "", delivery: isDelivery },
+    () => showCartToast("⏳ Connexion lente — ta commande part dès que le réseau repart. Garde cette page ouverte (ou écris-nous sur WhatsApp)."),
+  )
     .then((orderId) => {
       // Vider le panier et afficher confirmation seulement après succès
       CART.length = 0;

@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.8.1/firebase-app.js";
 import {
-  getFirestore,
+  initializeFirestore,
   doc,
   getDoc,
   updateDoc,
@@ -26,7 +26,13 @@ const app = initializeApp({
   messagingSenderId: "369046579849",
   appId: "1:369046579849:web:3672d245a9f7d42e687458",
 });
-const db = getFirestore(app);
+// experimentalAutoDetectLongPolling : sur certains réseaux mobiles (opérateurs,
+// proxys, Wi-Fi à portail), la connexion temps réel de Firestore reste « ouverte »
+// sans rien transmettre : le catalogue met longtemps à s'afficher et l'envoi
+// d'une commande ne part pas tant que le client ne coupe/rétablit sa connexion.
+// Avec cette option, Firestore détecte le blocage et bascule sur le long polling.
+// Sur un bon réseau rien ne change.
+const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
 const auth = getAuth(app);
 window.__db = db;
 
